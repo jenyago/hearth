@@ -1,42 +1,19 @@
+import { haversine } from "@shared/geo";
 import type { CircleEvent, Member, Place } from "@/lib/hearth/types";
 
-const EARTH = 6_371_000;
-
-export function haversine(aLat: number, aLng: number, bLat: number, bLng: number): number {
-  const φ1 = (aLat * Math.PI) / 180;
-  const φ2 = (bLat * Math.PI) / 180;
-  const Δφ = ((bLat - aLat) * Math.PI) / 180;
-  const Δλ = ((bLng - aLng) * Math.PI) / 180;
-  const s =
-    Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-  return 2 * EARTH * Math.asin(Math.min(1, Math.sqrt(s)));
-}
-
-export function locate(
-  lat: number,
-  lng: number,
-  places: Place[],
-  prevId: string | null,
-): string | null {
-  const prev = prevId ? places.find((p) => p.id === prevId) : undefined;
-  if (prev && haversine(lat, lng, prev.lat, prev.lng) <= prev.radius * 1.15) return prev.id;
-  let best: Place | null = null;
-  let bestD = Infinity;
-  for (const place of places) {
-    const d = haversine(lat, lng, place.lat, place.lng);
-    if (d <= place.radius && d < bestD) {
-      best = place;
-      bestD = d;
-    }
-  }
-  return best?.id ?? null;
-}
+export { haversine, locate } from "@shared/geo";
 
 export function formatDistance(meters: number): string {
   if (meters < 35) return "Here";
   if (meters < 1000) return `${Math.round(meters)} m`;
   const km = meters / 1000;
   return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+
+/** Distance between two people, or a dash while either has no position. */
+export function distanceBetween(a: Member | undefined, b: Member): string {
+  if (!a || a.noFix || b.noFix) return "—";
+  return formatDistance(haversine(a.lat, a.lng, b.lat, b.lng));
 }
 
 export function formatMotion(mps: number): string {
@@ -62,6 +39,7 @@ export function formatClock(ts: number): string {
 }
 
 export function whereLine(member: Member, places: Place[]): string {
+  if (member.noFix) return "No location yet";
   const place = places.find((p) => p.id === member.placeId);
   if (place) return `At ${place.name}`;
   let best: { name: string; d: number } | null = null;
@@ -73,13 +51,20 @@ export function whereLine(member: Member, places: Place[]): string {
   return "Away from saved places";
 }
 
+/** A position older than this is shown with its age instead of as motion. */
+const STALE_MS = 3 * 60_000;
+
 export function statusLine(member: Member, places: Place[], now = Date.now()): string {
   if (!member.sharing) return `Paused · ${formatUpdated(member.updatedAt, now)}`;
-  return `${whereLine(member, places)} · ${formatMotion(member.speed)}`;
+  if (member.noFix) return "No location yet";
+  const fresh = now - member.updatedAt < STALE_MS || member.route.length > 0 || member.hold;
+  const tail = fresh ? formatMotion(member.speed) : formatUpdated(member.updatedAt, now);
+  return `${whereLine(member, places)} · ${tail}`;
 }
 
 export function describeEvent(event: CircleEvent, members: Member[], places: Place[]): string {
-  const name = members.find((m) => m.id === event.memberId)?.name ?? event.note ?? "Someone";
+  const name =
+    members.find((m) => m.id === event.memberId)?.name ?? event.memberName ?? event.note ?? "Someone";
   const place =
     event.placeName ?? (event.placeId ? places.find((p) => p.id === event.placeId)?.name : undefined);
   switch (event.kind) {
@@ -106,10 +91,11 @@ export function describeEvent(event: CircleEvent, members: Member[], places: Pla
 
 export function makeInitials(name: string): string {
   const clean = name.replace(/[^\p{L}\p{N}\s]/gu, " ").trim();
-  const parts = clean.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+  const [first, ...rest] = clean.split(/\s+/).filter(Boolean);
+  if (!first) return "?";
+  const last = rest.at(-1);
+  if (!last) return first.slice(0, 2).toUpperCase();
+  return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
 }
 
 export function escapeHtml(value: string): string {
@@ -123,6 +109,7 @@ export function escapeHtml(value: string): string {
 
 let seq = 0;
 
+/** Local list keys only. Secrets and server ids come from the server's CSPRNG. */
 export function uid(prefix: string): string {
   seq += 1;
   return `${prefix}-${Date.now().toString(36)}-${seq.toString(36)}`;

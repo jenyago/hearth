@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
 
   --color-ink: #141210;
   --color-panel: #1e1b17;
@@ -73,10 +73,61 @@
   background: var(--color-ink);
 }
 
+.hearth-header {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.hearth-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.6);
+}
+
+.hearth-dialog {
+  width: 100%;
+  max-width: 28rem;
+  max-height: 90dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 1.5rem 1.5rem 0 0;
+}
+
+.hearth-toasts {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 4.5rem);
+  left: 50%;
+  z-index: 2100;
+  width: min(24rem, calc(100% - 2rem));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .hearth-scrim {
+    align-items: center;
+  }
+
+  .hearth-dialog {
+    border-radius: 1.5rem;
+  }
+}
+
 .hearth-sheet {
-  flex: 0 0 52dvh;
-  height: 52dvh;
-  max-height: 52dvh;
+  flex: 0 0 48dvh;
+  height: 48dvh;
+  max-height: 48dvh;
   min-height: 0;
   overflow: hidden;
   display: flex;
@@ -106,6 +157,10 @@
   width: 100%;
   background: var(--color-ink);
   font-family: var(--font-sans);
+}
+
+.tiles-darkened {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9) saturate(0.5);
 }
 
 .leaflet-div-icon.pin-wrap {
@@ -168,7 +223,7 @@
   background: transparent !important;
   color: var(--color-clay) !important;
   font-size: 10px !important;
-  max-width: 12rem;
+  max-width: 16rem;
   line-height: 1.2;
 }
 

@@ -1,129 +1,159 @@
 # Hearth
 
-Hearth is a family circle for checking where kids and relatives are. Open it and the first thing you see is a short answer: who is home, who is at school, and where grandpa is. The map sits beside that list. Pins move. Saved places light up when someone arrives or leaves.
+Hearth is a family circle for checking where kids and relatives are. Open it and the first thing you see is a short answer: who is home, who is at school, and where grandpa is. The map sits beside that list. Saved places light up when someone arrives or leaves.
 
-This repository is the application source: the map, the circle, the place logic, and the phone GPS path. It is a client app. Locations stay in the browser. There is no account server and no background tracking of someone else's phone.
+It is a web app and installable PWA with its own small sync server. Nobody is tracked without opting in: a person appears only after they join, and their location is sent only while their **Sharing** switch is on.
 
-## What it is for
+## Two circles
 
-You want a glance, not a dashboard. "Where is my kid?" and "Where is grandpa?" are the questions the screen is built around.
-
-The sample circle is already moving around Madrid so the app is useful before anyone else joins:
-
-| Person | Role | Starts |
+| | Demo circle | Live circle |
 | --- | --- | --- |
-| You | This phone | Home |
-| Jonah | Son, 5 | Home |
-| Isla | Daughter, 8 | North School |
-| Hugo | Grandpa | Grandpa's |
-| June | Mother | June's flat |
-| Ren | Partner | Between home and the studio |
-| Theo | Brother | Sharing paused, low battery |
+| Who | A fictional, simulated Madrid family | People who joined with an invite |
+| Where data lives | This browser only | The Hearth server, cached in each browser |
+| Location | This phone's GPS stays on the phone | Sent to the circle while Sharing is on |
 
-Tap a **Where are they** card and the map flies to that person. Their recent path draws while the card is open.
+The demo is there so the app is useful before anyone joins. Switch between them with the bar under the header. Live location updates pause while the demo is on screen, and the bar says so.
 
-## What it is not
+## Features
 
-- Not an emergency service. A ping is a nudge to the circle. It does not call anyone.
-- Not covert tracking. People show up after they are in the circle. You cannot switch off someone else's phone. You can remove them.
-- Not a multi-phone network. Other members in this build are simulated on this device so you can try places, check-ins, and the log. Only **this phone** uses real GPS, and only after you turn it on.
-- The sample names and places are fictional.
+- **People**: "Where are they" cards for kids and grandpa, distance, battery, last update, accuracy and recent path.
+- **Invites**: single- or multi-use codes and `/join/<code>` links, with expiry and revocation. A code is shown once.
+- **Places**: home, school, work, family or other; 70 / 140 / 240 m presets or 30–2000 m; create, edit, delete. Arrivals and departures are logged, with a 1.15× exit margin so edges do not flicker.
+- **Check-ins, pings and a log**: ask someone to check in, they reply from their phone; ping the circle (once per 15 s); paged event history (newest 500 kept).
+- **GPS**: explicit opt-in, with requesting, active, denied, unavailable, timeout and unsupported states. Without GPS you can drop yourself on the map center.
+- **Offline**: the app shell loads without a network; changes queue and send on reconnect.
 
-## How you use it
+### Roles
 
-**People.** Kids, grandpa, then the rest of the circle, sorted by distance from you. Each row shows a label, a status line (place and motion, or how long sharing has been paused), battery when it is low, and distance.
+The person who creates a circle owns it. Only the owner can create or revoke invites, remove other people, or edit their names. Everyone can manage places, rename the circle, ask for check-ins, ping, edit themselves and leave. If the owner leaves, the longest-standing member takes over. When the last person leaves, the circle and its data are deleted.
 
-**A person.** Rename them, see battery, distance, and whether sharing is on. Ask for a check-in. The reply is written from where they are: at a saved place, out, or paused. Remove them if they should not be in the circle.
+### Limits
 
-**This phone.** Turn on GPS. If the browser keeps location off, drop yourself on the map center. Pause sharing. Ping the circle. The header **Sharing** button does the same pause for you.
+- **Not an emergency service.** A ping does not call anyone.
+- **No background tracking or push.** Browsers suspend GPS and timers when the app is closed or the screen is locked. Others see your last position and its age, and notice pings and check-ins only while the app is open.
+- **Pausing keeps your last position visible**, marked as paused. Nothing newer is read or sent. A pause made offline reaches the circle when you reconnect.
+- **Offline movement is not replayed.** Only the latest position is queued, so places crossed while offline are not logged. Queued pings and check-in requests expire after 5 minutes.
+- Use one tab per browser: two tabs share one offline queue.
+- Accounts are per device. Clearing browser data signs that device out; ask the owner for a new invite. If the owner's device is lost, the circle has no way to hand ownership over.
 
-**Places.** Home, school, work, family, or other. Pick a radius: doorstep (70 m), block (140 m), or campus (240 m). Drag the map; the crosshair is the point that gets saved. Anyone sharing who is inside the circle is listed on that place.
+## Run it locally
 
-**Log.** Arrivals, departures, check-ins, pings, pauses, and people joining or leaving. The list keeps the latest 60 events.
+Needs Node 24 or newer (it runs TypeScript directly and uses the built-in `node:sqlite`).
 
-The circle name is editable. Everything you change is stored on this phone.
+```sh
+npm ci
+cp .env.example .env      # optional
+npm run dev:server        # API on http://127.0.0.1:8787
+npm run dev               # app on http://localhost:5173, proxies /api
+```
+
+Production on one host:
+
+```sh
+npm run build
+npm start                 # serves dist/ and the API on PORT
+```
+
+| Script | Does |
+| --- | --- |
+| `dev`, `dev:server` | Vite dev server; API with reload |
+| `build`, `preview`, `start` | Build; preview the build (needs the API running); production server |
+| `lint`, `typecheck`, `test` | ESLint with zero warnings; `tsc` strict; Vitest |
+| `icons` | Re-render the app icons |
+
+Geolocation and service workers need HTTPS everywhere except `localhost`, so testing on a real phone needs a TLS front end.
+
+## Environment variables
+
+| Variable | Used by | Default | Meaning |
+| --- | --- | --- | --- |
+| `PORT`, `HOST` | server | `8787`, `127.0.0.1` | Listen address |
+| `DB_PATH` | server | `./data/hearth.db` | SQLite file (WAL). Put it on a persistent volume |
+| `CORS_ORIGINS` | server | empty | Comma-separated origins allowed cross-origin |
+| `TRUST_PROXY` | server | `0` | `1` reads the client address from the last `X-Forwarded-For` entry |
+| `STATIC_DIR` | server | `./dist` | Built app to serve |
+| `VITE_CARTO_KEY` | build | empty | CARTO basemap key (public by design) |
+| `VITE_API_URL` | build | empty | API origin, only if hosted apart from the app |
+
+There are no server secrets: tokens and invite codes are random, and only their hashes are stored.
 
 ## Map
 
-The map is [Leaflet](https://leafletjs.org/) on CARTO dark tiles, which are built from [OpenStreetMap](https://www.openstreetmap.org/copyright). Attribution stays on the map.
+[Leaflet](https://leafletjs.org/) with attribution always on screen.
 
-- Pins are initials. The selected person is filled copper. A paused person is dim. Someone moving gets a pulse.
-- Saved places are copper rings with a small name tag.
-- Zoom, show everyone, and find me sit on the map. Find me selects you and asks for GPS.
-- On a phone the map is the top half and the circle is a sheet. From 768 px up, the sheet is a 24 rem column on the right.
+CARTO's dark tiles now require an API key: without one, every tile is stamped "API key required". Get a key at <https://carto.com/basemaps/apikey> and set `VITE_CARTO_KEY` before building. It is free for non-commercial use and, within a monthly limit, for commercial use; read [their terms](https://carto.com/legal/basemap-terms/).
 
-## This phone's GPS
+Without a key the map uses OpenStreetMap's standard tiles, darkened with a CSS filter. That server is donation-funded with a [usage policy](https://operations.osmfoundation.org/policies/tiles/) and no guarantee, so use a key or another provider for more than family-scale traffic.
 
-`AppShell` calls `navigator.geolocation.watchPosition` only when `wantGps` is true. High accuracy, a 4 second cache, and an 8 second timeout. A successful fix updates your pin through `setMyFix` if you are still sharing. Speed comes from the browser when it has one, otherwise from distance over time.
+Either provider sees the viewer's IP address and which map area is on screen.
 
-If geolocation is missing or denied, the error is shown in plain language and you can place yourself at the map center. That also turns sharing back on.
-
-## How other people move
-
-Once a second, `tick` advances every member who is sharing, not on hold, and not you.
-
-Each of those people has a route of waypoints. Some waypoints include a pause. While they are dwelling, speed is zero and they stay put. Otherwise they step toward the current waypoint at `mps` meters per second (about walking speed for a child, faster for Ren). Reaching a waypoint snaps to it, advances the route, and starts the pause if there is one.
-
-New people you add get a short loop around home so they are not stuck on one pixel.
-
-Your pin does not follow a route. It moves only from GPS or from dropping yourself on the map.
-
-## Places and the log
-
-`locate` decides which saved place a coordinate is in.
-
-- If the person was already inside a place, they stay "there" until they are outside 1.15 times the radius. That hysteresis stops the log flickering on the edge.
-- Otherwise the smallest containing place wins.
-- Crossing into a place writes an arrival. Leaving writes a departure. Both name the place.
-
-Check-in replies are queued for a little over two seconds, then written as log lines. A ping is rate-limited to once every 15 seconds and, if someone else is sharing, they answer.
-
-## Data
-
-There is one Zustand store, `useHearth`, persisted to `localStorage` under `hearth-circle-v2`. Hydration is skipped on the server and run on the client so the first paint matches the seed, then your saved circle replaces it.
-
-Persisted fields: circle name, members, places, events, pending check-ins, whether the intro was dismissed, whether GPS was requested, and the ping lock. UI state such as the open tab and the selected person is not persisted.
-
-A member:
-
-- `id`, `name`, `role`, `detail`, `initials`
-- `lat`, `lng`, `speed` (meters per second, current), `mps` (cruise speed)
-- `battery`, `sharing`, `hold`
-- `placeId`, `updatedAt`
-- `trail` (last 30 points, about 4 meters of movement apart)
-- `route`, `routeIndex`, `dwellUntil`
-
-Roles you can assign: child, partner, parent, sibling, relative. Grandpa is not a separate role. A person counts as grandpa when their name or label matches grandpa, grandfather, grandad, granddad, or abuelo. Hugo's label is "Grandpa", so he gets his own group and a Where card.
-
-You (`id` `"me"`) cannot be removed.
-
-## Files
+## Architecture
 
 ```
-src/routes/Home.tsx                 route: rehydrate, then the shell
-src/components/hearth/AppShell.tsx  header, GPS watch, one-second tick
-src/components/hearth/MapCanvas.tsx Leaflet map, pins, rings, trails
-src/components/hearth/CirclePanel.tsx people, places, log, forms
-src/lib/hearth/store.ts             state, movement, places, check-ins
-src/lib/hearth/types.ts             member, place, event
-src/lib/hearth/geo.ts               distance, place test, wording
-src/lib/hearth/seed.ts              Madrid sample circle
-src/lib/hearth/map-bridge.ts        map center for "save this spot"
-src/styles.css                      ink and copper tokens, sheet, pins
+shared/   zod schemas, geofencing, text cleaning, security headers (used by both sides)
+server/   Hono on Node: app.ts (HTTP), service.ts (rules), db.ts (SQLite), ratelimit.ts
+src/
+  lib/hearth/        store.ts (demo), live.ts + ops.ts (sync), view.ts (one view of either),
+                     gps.ts + use-gps.ts, pwa.ts, tiles.ts
+  components/hearth/ shell, banners, dialogs, panels, map
+public/   manifest, service worker, icons, _headers
+tests/    server API, shared logic, stores, sync, GPS, components
 ```
 
-Imports use the `@/` alias (`@/lib/hearth/...`, `@/components/hearth/...`).
+React 19, TypeScript (strict), Vite, Tailwind CSS v4, Zustand, Leaflet, Lucide, Zod, Hono. Fonts (Fraunces, Outfit) are bundled, not loaded from a third party.
 
-## Stack
+**Sync.** The client polls every 5 s while visible; an unchanged circle costs one small reply. Writes go into an outbox that is applied on top of the last server state, so the screen updates at once. Network errors, 429 and 5xx keep the item queued; other refusals drop it and say why. The server is the authority for arrivals and departures.
 
-React 19, TypeScript, Zustand with the persist middleware, Leaflet, Tailwind CSS v4, and Lucide icons. Display type is Fraunces. Body type is Outfit. The palette is ink, paper, clay, and one copper accent.
+### API
 
-The live app is hosted as a TanStack Start route. `Home.tsx` is that route's component. Drop these modules into a project that already provides React, the alias, Tailwind v4, Leaflet, Lucide, and Zustand. This repo does not vendor the host framework, and it does not contain credentials.
+All bodies are JSON. Circle routes need `Authorization: Bearer <token>`; a token only ever reaches its own circle.
+
+| Route | |
+| --- | --- |
+| `GET /api/health` | Health check |
+| `POST /api/circles` | Create a circle, returns a session |
+| `POST /api/invites/preview`, `/redeem` | Look up or use an invite code |
+| `GET /api/circles/:id[?since=version]`, `PATCH` | State; rename |
+| `GET …/events?before=&limit=` | Paged log |
+| `GET`, `POST …/invites`; `DELETE …/invites/:inviteId` | Invites (owner) |
+| `GET …/members`; `PATCH`, `DELETE …/members/:memberId` | Members |
+| `PUT …/location`, `PUT …/sharing` | Your own position and sharing switch |
+| `POST …/places`; `PATCH`, `DELETE …/places/:placeId` | Places |
+| `POST …/checkins`, `…/checkins/:id/reply`, `…/ping` | Check-ins and pings |
+
+## Security
+
+- Device tokens are 256-bit random values, stored as SHA-256. Invite codes are about 79 bits, stored hashed, with expiry, use limits and revocation.
+- Every circle route checks membership; another circle answers 404.
+- Zod validates and bounds all input; unknown fields, out-of-range coordinates and bodies over 16 KB are rejected. Control and bidi characters are stripped. React and an HTML escaper handle output.
+- Rate limits per address (tightest on invite guessing and circle creation) and per member. They are in memory, so run one server process.
+- Errors never carry stack traces or internals.
+- The browser keeps its token in `localStorage`, protected by the content policy below.
+- Data at rest is not encrypted by the app. Protect the database file and its backups: they hold family locations.
+
+### Headers
+
+Defined once in `shared/security.ts`, applied by the server and `vite preview`, and written to `public/_headers` (a test keeps them identical):
+
+- `Content-Security-Policy`: `'self'`, plus the two tile hosts for images and connections; no inline or `eval` script; `frame-ancestors 'none'`
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload`
+- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=()`
+- `Cross-Origin-Opener-Policy: same-origin`
+
+The Vite **dev** server alone also allows inline scripts, styles and websockets, which hot reload needs. HSTS with `preload` and `includeSubDomains` affects the whole domain; check that before serving from a shared one.
+
+## PWA
+
+`public/manifest.webmanifest` with any and maskable icons. `public/sw.js` precaches the app shell, serves it when navigation fails, and caches up to 300 viewed map tiles for 7 days. API responses are never cached. A new version waits until the person taps **Reload**.
+
+## Deployment
+
+**One Node host (simplest).** `npm ci && npm run build && npm start` behind a TLS reverse proxy. Set `HOST`, `DB_PATH` on a persistent volume, and `TRUST_PROXY=1` if the proxy overwrites `X-Forwarded-For`. Without it, everyone behind the proxy shares one rate limit. Back up the database with `sqlite3 hearth.db ".backup copy.db"`.
+
+**Static host plus API.** The server needs a real Node process and a disk, so Cloudflare Pages can host only the app. Build with `VITE_API_URL=https://api.example.com` (which also adds that origin to `dist/_headers`), deploy `dist/`, and set `CORS_ORIGINS` on the API to the app's origin. Pages serves `index.html` for `/join/<code>` as long as the build has no `404.html`.
 
 ## Design notes
 
-- One accent, used for the primary action, the selected pin, and place rings.
-- Tap targets are at least 44 px.
-- Map marker HTML is escaped before it is inserted.
-- Motion on the live pin is disabled when the user prefers reduced motion.
-- The footer states the limit: not an emergency service, and people appear only after they join.
+One accent (copper) on warm ink; Fraunces for display, Outfit for text. Tap targets are at least 44 px. On a phone the map is on top and the circle is a sheet; from 768 px the circle is a 24 rem column. Motion is reduced when the system asks.

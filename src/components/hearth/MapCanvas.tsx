@@ -1,85 +1,74 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { LayerGroup, Map as LeafletMap, Marker } from "leaflet";
+import L, { type LayerGroup, type Map as LeafletMap, type Marker } from "leaflet";
 import { LocateFixed, Minus, Plus, Users } from "lucide-react";
 import { escapeHtml } from "@/lib/hearth/geo";
 import { registerCenter } from "@/lib/hearth/map-bridge";
 import { HOME } from "@/lib/hearth/seed";
-import { useHearth } from "@/lib/hearth/store";
+import { basemap } from "@/lib/hearth/tiles";
+import { ME, type Member } from "@/lib/hearth/types";
+import { useUi } from "@/lib/hearth/ui";
+import type { CircleView } from "@/lib/hearth/view";
 import "leaflet/dist/leaflet.css";
 
-type LeafletNS = typeof import("leaflet");
-
-async function loadLeaflet(): Promise<LeafletNS> {
-  const mod = (await import("leaflet")) as LeafletNS & { default?: LeafletNS };
-  return typeof mod.map === "function" ? mod : (mod.default ?? mod);
-}
-
 function copperColor(): string {
-  if (typeof document === "undefined") return "rgb(224, 138, 69)";
   const value = getComputedStyle(document.documentElement).getPropertyValue("--color-copper").trim();
   return value || "rgb(224, 138, 69)";
 }
 
-export function MapCanvas() {
+const point = (p: { lat: number; lng: number }): [number, number] => [p.lat, p.lng];
+
+export function MapCanvas({ view }: { view: CircleView }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const decorRef = useRef<LayerGroup | null>(null);
   const markerRef = useRef(new Map<string, { marker: Marker; sig: string }>());
-  const leafletRef = useRef<LeafletNS | null>(null);
+  const peopleRef = useRef<Member[]>([]);
   const [ready, setReady] = useState(false);
 
-  const members = useHearth((s) => s.members);
-  const places = useHearth((s) => s.places);
-  const selectedId = useHearth((s) => s.selectedId);
-  const dropping = useHearth((s) => s.dropping);
-  const fitNonce = useHearth((s) => s.fitNonce);
-  const locateNonce = useHearth((s) => s.locateNonce);
-  const select = useHearth((s) => s.select);
-  const fit = useHearth((s) => s.fit);
-  const locateMe = useHearth((s) => s.locateMe);
+  const { members, places, mode } = view;
+  const selectedId = useUi((s) => s.selectedId);
+  const dropping = useUi((s) => s.dropping);
+  const fitNonce = useUi((s) => s.fitNonce);
+  const locateNonce = useUi((s) => s.locateNonce);
+  const select = useUi((s) => s.select);
+  const fit = useUi((s) => s.fit);
+  const locateMe = useUi((s) => s.locateMe);
+  const anyone = members.some((m) => !m.noFix);
 
   useEffect(() => {
-    const el = holderRef.current;
-    if (!el) return;
-    let cancelled = false;
-    let map: LeafletMap | null = null;
-    let observer: ResizeObserver | null = null;
-    let release = () => {};
+    peopleRef.current = members.filter((m) => !m.noFix);
+  }, [members]);
 
-    void (async () => {
-      const L = await loadLeaflet();
-      if (cancelled || !holderRef.current) return;
-      map = L.map(holderRef.current, { zoomControl: false, attributionControl: true }).setView(
-        [HOME.lat, HOME.lng],
-        14,
-      );
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: "abcd",
-        maxZoom: 20,
-        detectRetina: true,
-      }).addTo(map);
-      map.attributionControl.setPosition("bottomleft");
-      decorRef.current = L.layerGroup().addTo(map);
-      leafletRef.current = L;
-      mapRef.current = map;
-      release = registerCenter(() => {
-        const center = map?.getCenter();
-        return center ? { lat: center.lat, lng: center.lng } : { ...HOME };
-      });
-      observer = new ResizeObserver(() => map?.invalidateSize());
-      observer.observe(holderRef.current);
-      if (!cancelled) setReady(true);
-    })();
+  useEffect(() => {
+    const holder = holderRef.current;
+    if (!holder) return;
+    const markers = markerRef.current;
+    const map = L.map(holder, { zoomControl: false, attributionControl: true }).setView(point(HOME), 14);
+    const tiles = basemap(import.meta.env.VITE_CARTO_KEY);
+    L.tileLayer(tiles.url, {
+      attribution: tiles.attribution,
+      className: tiles.className,
+      maxNativeZoom: tiles.maxNativeZoom,
+      maxZoom: 20,
+      crossOrigin: "anonymous",
+    }).addTo(map);
+    map.attributionControl.setPosition("bottomleft");
+    decorRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    const release = registerCenter(() => {
+      const center = map.getCenter().wrap();
+      return { lat: center.lat, lng: center.lng };
+    });
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(holder);
+    setReady(true);
 
     return () => {
-      cancelled = true;
       release();
-      observer?.disconnect();
-      markerRef.current.forEach((entry) => entry.marker.remove());
-      markerRef.current.clear();
-      map?.remove();
+      observer.disconnect();
+      markers.forEach((entry) => entry.marker.remove());
+      markers.clear();
+      map.remove();
       mapRef.current = null;
       decorRef.current = null;
       setReady(false);
@@ -87,15 +76,14 @@ export function MapCanvas() {
   }, []);
 
   useEffect(() => {
-    const L = leafletRef.current;
     const map = mapRef.current;
     const decor = decorRef.current;
-    if (!ready || !L || !map || !decor) return;
+    if (!ready || !map || !decor) return;
     const ink = copperColor();
     decor.clearLayers();
 
     for (const place of places) {
-      L.circle([place.lat, place.lng], {
+      L.circle(point(place), {
         radius: place.radius,
         color: ink,
         weight: 1,
@@ -104,8 +92,9 @@ export function MapCanvas() {
         fillOpacity: 0.08,
         interactive: false,
       }).addTo(decor);
-      L.marker([place.lat, place.lng], {
+      L.marker(point(place), {
         interactive: false,
+        keyboard: false,
         icon: L.divIcon({
           className: "pin-wrap",
           html: `<div class="place-tag">${escapeHtml(place.name)}</div>`,
@@ -115,33 +104,49 @@ export function MapCanvas() {
       }).addTo(decor);
     }
 
+    const me = members.find((m) => m.id === ME);
+    if (me && !me.noFix && me.accuracy) {
+      L.circle(point(me), {
+        radius: me.accuracy,
+        color: ink,
+        weight: 1,
+        dashArray: "4 4",
+        fill: false,
+        interactive: false,
+      }).addTo(decor);
+    }
+
     const selected = members.find((m) => m.id === selectedId);
     if (selected && selected.trail.length > 1) {
-      L.polyline(
-        selected.trail.map((point) => [point.lat, point.lng] as [number, number]),
-        { color: ink, weight: 3, opacity: 0.8, interactive: false },
-      ).addTo(decor);
+      L.polyline(selected.trail.map(point), {
+        color: ink,
+        weight: 3,
+        opacity: 0.8,
+        interactive: false,
+      }).addTo(decor);
     }
 
     const seen = new Set<string>();
     for (const member of members) {
+      if (member.noFix) continue;
       seen.add(member.id);
+      const on = member.id === selectedId;
       const live = member.sharing && member.speed > 0.8;
-      const sig = `${member.initials}|${member.sharing ? 1 : 0}|${member.id === selectedId ? 1 : 0}|${live ? 1 : 0}`;
+      const sig = [member.initials, member.name, member.sharing, on, live].join("|");
       const existing = markerRef.current.get(member.id);
       if (existing && existing.sig === sig) {
-        existing.marker.setLatLng([member.lat, member.lng]);
+        existing.marker.setLatLng(point(member));
         continue;
       }
       existing?.marker.remove();
-      const marker = L.marker([member.lat, member.lng], {
+      const marker = L.marker(point(member), {
         icon: L.divIcon({
           className: "pin-wrap",
-          html: `<div class="pin${member.id === selectedId ? " is-on" : ""}${member.sharing ? "" : " is-paused"}${live ? " is-live" : ""}"><span>${escapeHtml(member.initials)}</span></div>`,
+          html: `<div class="pin${on ? " is-on" : ""}${member.sharing ? "" : " is-paused"}${live ? " is-live" : ""}"><span>${escapeHtml(member.initials)}</span></div>`,
           iconSize: [40, 40],
           iconAnchor: [20, 20],
         }),
-        zIndexOffset: member.id === selectedId ? 800 : live ? 400 : 0,
+        zIndexOffset: on ? 800 : live ? 400 : 0,
         title: member.name,
         keyboard: false,
       }).addTo(map);
@@ -156,40 +161,27 @@ export function MapCanvas() {
     }
   }, [members, places, selectedId, ready, select]);
 
+  // Frame everyone on first load, on request, on switching circles, and when the first fix lands.
   useEffect(() => {
-    if (!ready) return;
-    const L = leafletRef.current;
     const map = mapRef.current;
-    const people = useHearth.getState().members;
-    if (!L || !map || people.length === 0) return;
-    const bounds = L.latLngBounds(people.map((m) => [m.lat, m.lng] as [number, number]));
-    map.fitBounds(bounds.pad(0.35), { animate: false });
-  }, [ready]);
+    const people = peopleRef.current;
+    if (!ready || !map || people.length === 0) return;
+    const bounds = L.latLngBounds(people.map(point));
+    map.fitBounds(bounds.pad(0.35), { animate: false, maxZoom: 16 });
+  }, [ready, fitNonce, mode, anyone]);
 
   useEffect(() => {
-    if (!ready || fitNonce === 0) return;
-    const L = leafletRef.current;
     const map = mapRef.current;
-    const people = useHearth.getState().members;
-    if (!L || !map || people.length === 0) return;
-    const bounds = L.latLngBounds(people.map((m) => [m.lat, m.lng] as [number, number]));
-    map.fitBounds(bounds.pad(0.35), { animate: true, duration: 0.55 });
-  }, [fitNonce, ready]);
-
-  useEffect(() => {
-    if (!ready || !selectedId) return;
-    const map = mapRef.current;
-    const member = useHearth.getState().members.find((m) => m.id === selectedId);
-    if (!map || !member) return;
-    map.flyTo([member.lat, member.lng], Math.max(map.getZoom(), 16), { duration: 0.45 });
+    const member = peopleRef.current.find((m) => m.id === selectedId);
+    if (!ready || !map || !member) return;
+    map.flyTo(point(member), Math.max(map.getZoom(), 16), { duration: 0.45 });
   }, [selectedId, ready]);
 
   useEffect(() => {
-    if (!ready || locateNonce === 0) return;
     const map = mapRef.current;
-    const member = useHearth.getState().members.find((m) => m.id === "me");
-    if (!map || !member) return;
-    map.flyTo([member.lat, member.lng], 16, { duration: 0.45 });
+    const member = peopleRef.current.find((m) => m.id === ME);
+    if (!ready || locateNonce === 0 || !map || !member) return;
+    map.flyTo(point(member), 16, { duration: 0.45 });
   }, [locateNonce, ready]);
 
   return (
@@ -203,7 +195,7 @@ export function MapCanvas() {
           </div>
         </div>
       ) : null}
-      <div className="absolute top-3 right-3 z-[500] flex flex-col gap-2">
+      <div className="absolute top-3 right-3 z-[500] flex flex-col gap-2 [@media(max-height:700px)]:hidden">
         <MapButton label="Zoom in" onClick={() => mapRef.current?.zoomIn()}>
           <Plus className="size-5" />
         </MapButton>
@@ -211,7 +203,7 @@ export function MapCanvas() {
           <Minus className="size-5" />
         </MapButton>
       </div>
-      <div className="absolute right-3 bottom-3 z-[500] flex flex-col gap-2">
+      <div className="absolute right-3 bottom-3 z-[500] flex gap-2">
         <MapButton label="Show everyone" onClick={fit}>
           <Users className="size-5" />
         </MapButton>
@@ -223,22 +215,9 @@ export function MapCanvas() {
   );
 }
 
-function MapButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
+function MapButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="flex size-11 items-center justify-center rounded-full border border-line bg-panel text-paper"
-    >
+    <button type="button" aria-label={label} onClick={onClick} className="flex size-11 items-center justify-center rounded-full border border-line bg-panel text-paper">
       {children}
     </button>
   );

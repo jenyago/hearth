@@ -1,13 +1,15 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "@/components/hearth/AppShell";
-import { useHearth } from "@/lib/hearth/store";
+import { useUi } from "@/lib/hearth/ui";
 
-export const Route = createFileRoute("/")({ component: Home });
-
-function Home() {
+/** The one screen. `/join/<code>` opens it with the join dialog filled in. */
+export function Home() {
   useEffect(() => {
-    if (!useHearth.persist.hasHydrated()) void useHearth.persist.rehydrate();
+    const match = /^\/join\/([^/]+)\/?$/.exec(window.location.pathname);
+    if (!match?.[1]) return;
+    useUi.getState().openDialog({ kind: "circle", code: match[1] });
+    // Keep the code out of history once it has been read.
+    window.history.replaceState(null, "", "/");
   }, []);
 
   return <AppShell />;
